@@ -1,0 +1,67 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+
+# ---------------- TESTING ----------------
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Setup Node
+        uses: actions/setup-node@v3
+        with:
+          node-version: 18
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Run Tests
+        run: npm test -- --watchAll=false
+
+
+# ---------------- BUILD & PUSH ----------------
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+
+      - name: Define Image Name
+        run: echo "IMAGE=ghcr.io/${{ github.repository }}" >> $GITHUB_ENV
+
+      - name: Build Docker Image (latest + SHA)
+        run: |
+          docker build -t $IMAGE:latest .
+          docker tag $IMAGE:latest $IMAGE:${{ github.sha }}
+
+      - name: Push Docker Image
+        run: |
+          docker push $IMAGE:latest
+          docker push $IMAGE:${{ github.sha }}
+
+
+# ---------------- SLACK NOTIFICATION ----------------
+  notify:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Slack Notification
+        run: |
+          curl -X POST -H 'Content-type: application/json' \
+          --data '{"text":"🚀 CI/CD Pipeline Successful for React App!"}' \
+          ${{ secrets.SLACK_WEBHOOK_URL }}
